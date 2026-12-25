@@ -32,10 +32,10 @@ jobs:
           cp "$GITHUB_WORKSPACE/examples/announcements.json" .
           cp "$GITHUB_WORKSPACE/examples/announcements-invalid.json" .
           remmap-rpki-check audit announcements.json --roas roas.json --format json | grep -q '"invalid": 1'
-          remmap-rpki-check audit announcements-invalid.json --roas roas.json --fail-on error; test $? -eq 2
+          code=0; remmap-rpki-check audit announcements-invalid.json --roas roas.json --fail-on error || code=$?; test $code -eq 2
           remmap-rpki-check audit announcements.json --roas roas.json --format sarif | grep -q RPKI001
           remmap-rpki-check list-rules | grep -q RPKI001
-          remmap-rpki-check check 10.0.0.0/8 64496 | grep -q RPKI000 || test $? -eq 1
+          code=0; remmap-rpki-check check 10.0.0.0/8 64496 > rejected.txt || code=$?; test $code -eq 1; grep -q RPKI000 rejected.txt
           printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}' '{"jsonrpc":"2.0","id":2,"method":"tools/list"}' | remmap-rpki-check mcp-server | grep -q audit_routes
 
   action:
