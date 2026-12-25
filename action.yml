@@ -1,0 +1,82 @@
+name: "RemMap RPKI Check"
+description: "BGP route-origin validation against RPKI ROAs (RFC 6811): offline audits of ROA exports, announcement JSON and MRT dumps, or live checks of public prefix/origin pairs, with SARIF output."
+author: "RemMap"
+branding:
+  icon: "shield"
+  color: "blue"
+
+inputs:
+  mode:
+    description: "audit (offline ROA export plus announcements, JSON/CSV/MRT) or check (live validation of a public prefix and origin AS over HTTPS)."
+    required: false
+    default: "audit"
+  path:
+    description: "audit mode: input file or directory (ROA JSON/CSV, announcement JSON, MRT .mrt/.gz/.bz2)."
+    required: false
+    default: "."
+  roas:
+    description: "audit mode: optional ROA export to validate against; path is then read as announcements."
+    required: false
+    default: ""
+  prefix:
+    description: "check mode: public IP prefix, for example 193.0.0.0/21."
+    required: false
+    default: ""
+  origin:
+    description: "check mode: origin AS, for example 3333 or AS3333."
+    required: false
+    default: ""
+  fail-on:
+    description: "Fail the job (exit 2) if any finding is at or above this severity: error, warning, or none."
+    required: false
+    default: "error"
+  sarif-file:
+    description: "Path to write the SARIF 2.1.0 report (for example for upload to GitHub code scanning). Leave empty to skip."
+    required: false
+    default: "remmap-rpki-check.sarif"
+  python-version:
+    description: "Python version to set up (3.10 or newer)."
+    required: false
+    default: "3.12"
+
+outputs:
+  exit-code:
+    description: "Exit code of remmap-rpki-check (0 ok, 1 usage or input error, 2 findings at or above fail-on)."
+    value: ${{ steps.run.outputs.exit-code }}
+  findings:
+    description: "Total number of findings."
+    value: ${{ steps.run.outputs.findings }}
+  invalid:
+    description: "Number of announcements with an invalid route origin."
+    value: ${{ steps.run.outputs.invalid }}
+  unknown:
+    description: "Number of announcements with an unknown route origin."
+    value: ${{ steps.run.outputs.unknown }}
+  valid:
+    description: "Number of announcements with a valid route origin."
+    value: ${{ steps.run.outputs.valid }}
+  sarif-file:
+    description: "Path of the written SARIF report, if any."
+    value: ${{ steps.run.outputs.sarif-file }}
+
+runs:
+  using: "composite"
+  steps:
+    - uses: actions/setup-python@v5
+      with:
+        python-version: ${{ inputs.python-version }}
+    - shell: bash
+      env:
+        RC_ACTION_PATH: ${{ github.action_path }}
+      run: python -m pip install --no-deps --quiet "$RC_ACTION_PATH"
+    - id: run
+      shell: bash
+      env:
+        RC_MODE: ${{ inputs.mode }}
+        RC_PATH: ${{ inputs.path }}
+        RC_ROAS: ${{ inputs.roas }}
+        RC_PREFIX: ${{ inputs.prefix }}
+        RC_ORIGIN: ${{ inputs.origin }}
+        RC_FAIL_ON: ${{ inputs.fail-on }}
+        RC_SARIF: ${{ inputs.sarif-file }}
+      run: bash "${{ github.action_path }}/scripts/action-run.sh"

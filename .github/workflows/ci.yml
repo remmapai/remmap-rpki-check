@@ -1,0 +1,74 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python-version: ["3.10", "3.11", "3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Run unit tests
+        run: PYTHONPATH=src python -m unittest discover -s tests -v
+      - name: Install package and verify CLI
+        run: |
+          pip install --no-deps .
+          remmap-rpki-check --version
+      - name: Verify installed CLI works outside a checkout
+        working-directory: ${{ runner.temp }}
+        run: |
+          cp "$GITHUB_WORKSPACE/examples/roas.json" .
+          cp "$GITHUB_WORKSPACE/examples/announcements.json" .
+          cp "$GITHUB_WORKSPACE/examples/announcements-invalid.json" .
+          remmap-rpki-check audit announcements.json --roas roas.json --format json | grep -q '"invalid": 1'
+          remmap-rpki-check audit announcements-invalid.json --roas roas.json --fail-on error; test $? -eq 2
+          remmap-rpki-check audit announcements.json --roas roas.json --format sarif | grep -q RPKI001
+          remmap-rpki-check list-rules | grep -q RPKI001
+          remmap-rpki-check check 10.0.0.0/8 64496 | grep -q RPKI000 || test $? -eq 1
+          printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}' '{"jsonrpc":"2.0","id":2,"method":"tools/list"}' | remmap-rpki-check mcp-server | grep -q audit_routes
+
+  action:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run composite action (audit, no gate)
+        id: audit
+        uses: ./
+        with:
+          mode: audit
+          path: examples/announcements.json
+          roas: examples/roas.json
+          fail-on: none
+          sarif-file: audit.sarif
+      - name: Run composite action (audit, gate trips)
+        id: gate
+        continue-on-error: true
+        uses: ./
+        with:
+          mode: audit
+          path: examples/announcements-invalid.json
+          roas: examples/roas.json
+          fail-on: error
+          sarif-file: ""
+      - name: Check action outputs
+        env:
+          INVALID: ${{ steps.audit.outputs.invalid }}
+          SARIF: ${{ steps.audit.outputs.sarif-file }}
+          GATE: ${{ steps.gate.outputs.exit-code }}
+        run: |
+          test "$INVALID" = "1"
+          test "$SARIF" = "audit.sarif"
+          python -c "import json; d=json.load(open('audit.sarif')); assert d['version']=='2.1.0'; assert any(r['ruleId']=='RPKI001' for r in d['runs'][0]['results'])"
+          test "$GATE" = "2"
+          test "${{ steps.gate.outcome }}" = "failure"
